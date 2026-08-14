@@ -1,7 +1,12 @@
-import pandas as pd
-import sys
-from sklearn.metrics import accuracy_score, f1_score
 import os
+import re
+import sys
+
+import pandas as pd
+from sklearn.metrics import accuracy_score, f1_score
+
+TEAM_NAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
+MAX_SUBMISSION_ROWS = 200_000
 
 # =========================
 # CONFIGURATION
@@ -29,13 +34,51 @@ if github_user is None:
     print("Error: GITHUB_ACTOR not found.")
     sys.exit(1)
 
+# The team name is embedded in the generated leaderboard, so only accept values
+# matching GitHub's username format.
+if not TEAM_NAME_RE.match(github_user):
+    print(f"Error: invalid team name '{github_user}'.")
+    sys.exit(1)
+
 team_name = github_user
 
 # =========================
 # Load CSVs
 # =========================
-submission = pd.read_csv(submission_csv)
+try:
+    submission = pd.read_csv(submission_csv)
+except Exception as exc:  # malformed / non-CSV submission
+    print(f"Error: could not parse submission as CSV: {exc}")
+    sys.exit(1)
+
 labels = pd.read_csv(labels_csv)
+
+# =========================
+# Validate submission
+# =========================
+missing_columns = {"id", "label"} - set(submission.columns)
+if missing_columns:
+    print(f"Error: submission is missing required column(s): {sorted(missing_columns)}")
+    sys.exit(1)
+
+submission = submission[["id", "label"]]
+
+if len(submission) > MAX_SUBMISSION_ROWS:
+    print(f"Error: submission has {len(submission)} rows (max {MAX_SUBMISSION_ROWS}).")
+    sys.exit(1)
+
+if submission["id"].duplicated().any():
+    print("Error: submission contains duplicate ids.")
+    sys.exit(1)
+
+submission["label"] = pd.to_numeric(submission["label"], errors="coerce")
+if submission["label"].isna().any():
+    print("Error: all labels must be integers.")
+    sys.exit(1)
+if (submission["label"] % 1 != 0).any():
+    print("Error: all labels must be integers.")
+    sys.exit(1)
+submission["label"] = submission["label"].astype(int)
 
 # =========================
 # Merge and evaluate
@@ -44,6 +87,13 @@ labels = labels.rename(columns={"label": "true_label"})
 submission = submission.rename(columns={"label": "pred_label"})
 
 merged = pd.merge(labels, submission, on="id")
+
+if len(merged) != len(labels):
+    print(
+        f"Error: submission covers {len(merged)} of {len(labels)} test ids. "
+        "Ids must match the provided test image names exactly."
+    )
+    sys.exit(1)
 
 y_true = merged["true_label"]
 y_pred = merged["pred_label"]

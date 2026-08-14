@@ -1,3 +1,5 @@
+from html import escape
+
 import pandas as pd
 
 # 🔧 CHOOSE METRIC HERE: "accuracy" or "f1"
@@ -17,6 +19,11 @@ if "F1-Score" in df.columns:
 assert "Accuracy" in df.columns
 assert "F1" in df.columns, f"Missing F1 column. Found: {df.columns}"
 # assert "F1" in df.columns
+
+# Coerce scores to numbers and drop unusable rows
+df["Accuracy"] = pd.to_numeric(df["Accuracy"], errors="coerce")
+df["F1"] = pd.to_numeric(df["F1"], errors="coerce")
+df = df.dropna(subset=["Accuracy", "F1"])
 
 # Select metric column
 metric_col = "Accuracy" if METRIC.lower() == "accuracy" else "F1"
@@ -136,8 +143,8 @@ for _, row in df.iterrows():
 
     html_content += f"""
     <tr class="{row['Class']}">
-        <td>{rank_display}</td>
-        <td>{row['Team']}</td>
+        <td>{escape(str(rank_display))}</td>
+        <td>{escape(str(row['Team']))}</td>
         <td>{row['Accuracy']:.2f}</td>
         <td>{row['F1']:.4f}</td>
     </tr>
