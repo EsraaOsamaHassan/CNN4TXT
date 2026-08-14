@@ -7,22 +7,25 @@ on:
       - "submission/*.enc"
       - "submission/*.enc.key"
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   evaluate:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
-      # 1. Checkout PR (submission only)
+      # 1. Checkout PR (submission files only, no credentials persisted)
       - name: Checkout PR branch
         uses: actions/checkout@v4
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name }}
-          ref: ${{ github.event.pull_request.head.ref }}
+          ref: ${{ github.event.pull_request.head.sha }}
           path: pr_repo
+          persist-credentials: false
+          sparse-checkout: submission
+          sparse-checkout-cone-mode: false
 
       # 2. Checkout main repo (leaderboard + code)
       - name: Checkout main repo
@@ -31,13 +34,14 @@ jobs:
           ref: main
           path: main_repo
 
-      # 3. Checkout private labels repo (FIXED: use PAT)
+      # 3. Checkout private labels repo
       - name: Checkout private labels
         uses: actions/checkout@v4
         with:
           repository: tasneem-mselim/hlm-vision-private
           token: ${{ secrets.PRIVATE_REPO_TOKEN }}
           path: private_data
+          persist-credentials: false
           sparse-checkout: |
             CNN4TXT.csv
 
@@ -48,67 +52,69 @@ jobs:
           python-version: "3.10"
 
       - name: Install dependencies
-        run: pip install pandas scikit-learn numpy cryptography
+        run: pip install -r main_repo/requirements.txt
 
-      # 5. Validate submission exists
-      - name: Validate submission
+      # 5. Validate and copy submission (regular files only, size capped)
+      - name: Validate and copy submission
         run: |
-          if ! ls pr_repo/submission/*.enc 1> /dev/null 2>&1; then
-            echo "❌ No .enc file found"
-            exit 1
-          fi
+          set -euo pipefail
 
-          if ! ls pr_repo/submission/*.enc.key 1> /dev/null 2>&1; then
-            echo "❌ No .enc.key file found"
-            exit 1
-          fi
+          ENC="pr_repo/submission/submission.enc"
+          KEY="pr_repo/submission/submission.enc.key"
 
-      # 6. Copy submission files
-      - name: Copy submission
-        run: |
-          cp pr_repo/submission/*.enc main_repo/
-          cp pr_repo/submission/*.enc.key main_repo/
+          for f in "$ENC" "$KEY"; do
+            if [ -L "$f" ] || [ ! -f "$f" ]; then
+              echo "❌ Missing or non-regular file: $f"
+              exit 1
+            fi
+            size=$(stat -c%s "$f")
+            if [ "$size" -gt 10485760 ]; then
+              echo "❌ $f is too large ($size bytes, max 10 MiB)"
+              exit 1
+            fi
+          done
 
-      # 7. Create private key file
+          cp -- "$ENC" "$KEY" main_repo/
+
+      # 6. Create private key file
       - name: Create private key
+        env:
+          PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
         run: |
-          echo "${{ secrets.PRIVATE_KEY }}" > private_key.pem
-          chmod 600 private_key.pem
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$PRIVATE_KEY" > "$RUNNER_TEMP/private_key.pem"
 
-      # 8. Decrypt submission
+      # 7. Decrypt submission
       - name: Decrypt submission
         run: |
+          set -euo pipefail
           cd main_repo
+          python encryption/decrypt_submission.py \
+            submission.enc submission.enc.key decrypted.csv "$RUNNER_TEMP/private_key.pem"
 
-          ENC_FILE=$(ls *.enc | head -n 1)
-          KEY_FILE="$ENC_FILE.key"
-
-          echo "Decrypting $ENC_FILE"
-
-          python encryption/decrypt_submission.py "$ENC_FILE" "$KEY_FILE" decrypted.csv ../private_key.pem
-
-          if [ ! -f decrypted.csv ]; then
-            echo "❌ Decryption failed"
-            exit 1
-          fi
-
-      # 9. Evaluate submission (FIXED filename)
+      # 8. Evaluate submission
       - name: Evaluate submission
         env:
-          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_ACTOR: ${{ github.event.pull_request.user.login }}
         run: |
+          set -euo pipefail
           cd main_repo
           python evaluate.py decrypted.csv ../private_data/CNN4TXT.csv
 
-      # 10. Generate leaderboard HTML
+      # 9. Generate leaderboard HTML
       - name: Generate leaderboard
         run: |
+          set -euo pipefail
           cd main_repo
           python generate_leaderboard_html.py
 
-      # 11. Commit leaderboard safely
+      # 10. Commit leaderboard safely
       - name: Push leaderboard
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          set -euo pipefail
           cd main_repo
 
           git config user.name "github-actions"
@@ -117,13 +123,14 @@ jobs:
           git add final_leaderboard.csv index.html
 
           if ! git diff --cached --quiet; then
-            git commit -m "Update leaderboard PR #${{ github.event.pull_request.number }}"
-            git pull --rebase origin main || exit 1
+            git commit -m "Update leaderboard PR #${PR_NUMBER}"
+            git pull --rebase origin main
             git push origin HEAD:main
           else
             echo "No leaderboard changes"
           fi
 
-      # 12. Cleanup
+      # 11. Cleanup
       - name: Cleanup
-        run: rm -f private_key.pem
+        if: always()
+        run: rm -f "$RUNNER_TEMP/private_key.pem" main_repo/decrypted.csv
