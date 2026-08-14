@@ -61,8 +61,9 @@ Click the **Fork** button at the top right of this repository to create your own
 ### 2- Prepare Locally
 Navigate to the `submission/` folder in your local environment. Ensure you have the following files in one directory:
 1.  `encrypt_submission.py` (Provided in the repo)
-2.  `public_key.pem` (Provided in the repo)
-3.  Your generated `submission.csv`
+2.  `crypto_utils.py` (Provided in the repo, next to `encrypt_submission.py`)
+3.  `public_key.pem` (Provided in the repo)
+4.  Your generated `submission.csv`
 
 ### 3- Encrypt Your Submission
 Open your terminal or CMD in that folder and run the encryption command:

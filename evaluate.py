@@ -3,19 +3,27 @@ import sys
 from sklearn.metrics import accuracy_score, f1_score
 import os
 
+from leaderboard_utils import (
+    ACCURACY_COLUMN,
+    F1_COLUMN,
+    TEAM_COLUMN,
+    fail,
+    load_leaderboard,
+    save_leaderboard,
+    sort_by_metric,
+)
+
 # =========================
 # CONFIGURATION
 # =========================
-# Choose ranking metric: "Accuracy" or "F1-Score"
-# metric = "Accuracy"   # change to "F1-Score" if needed
-metric = "F1-Score"
+# Choose ranking metric: ACCURACY_COLUMN or F1_COLUMN
+metric = F1_COLUMN
 
 # =========================
 # Arguments
 # =========================
 if len(sys.argv) < 3:
-    print("Usage: python evaluate.py <submission_csv> <labels_csv>")
-    sys.exit(1)
+    fail("Usage: python evaluate.py <submission_csv> <labels_csv>")
 
 submission_csv = sys.argv[1]
 labels_csv = sys.argv[2]
@@ -26,8 +34,7 @@ labels_csv = sys.argv[2]
 github_user = os.environ.get("GITHUB_ACTOR")
 
 if github_user is None:
-    print("Error: GITHUB_ACTOR not found.")
-    sys.exit(1)
+    fail("Error: GITHUB_ACTOR not found.")
 
 team_name = github_user
 
@@ -54,29 +61,20 @@ f1 = round(f1_score(y_true, y_pred, average="macro") * 100, 2)
 print(f"Accuracy for {team_name}: {accuracy:.2f}%")
 print(f"F1 Score for {team_name}: {f1:.2f}%")
 
-# =========================
-# Leaderboard file
-# =========================
-leaderboard_file = "final_leaderboard.csv"
-
 new_entry = {
-    'Team': team_name,
-    'Accuracy': accuracy,
-    'F1-Score': f1
+    TEAM_COLUMN: team_name,
+    ACCURACY_COLUMN: accuracy,
+    F1_COLUMN: f1
 }
 
 # =========================
 # Load or create leaderboard
 # =========================
-if os.path.exists(leaderboard_file):
-    leaderboard = pd.read_csv(leaderboard_file)
+leaderboard = load_leaderboard()
 
-    # 🔒 STRICT: only one submission allowed
-    if team_name in leaderboard['Team'].values:
-        print(f"User '{team_name}' already submitted. Only first submission allowed.")
-        sys.exit(1)
-else:
-    leaderboard = pd.DataFrame(columns=['Team', 'Accuracy', 'F1-Score'])
+# 🔒 STRICT: only one submission allowed
+if team_name in leaderboard[TEAM_COLUMN].values:
+    fail(f"User '{team_name}' already submitted. Only first submission allowed.")
 
 # =========================
 # Add entry
@@ -84,18 +82,11 @@ else:
 leaderboard = pd.concat([leaderboard, pd.DataFrame([new_entry])], ignore_index=True)
 
 # =========================
-# Sort by selected metric
+# Sort by selected metric and save
 # =========================
-if metric not in leaderboard.columns:
-    print(f"Error: Metric '{metric}' not found in leaderboard columns.")
-    sys.exit(1)
+leaderboard = sort_by_metric(leaderboard, metric)
 
-leaderboard = leaderboard.sort_values(by=metric, ascending=False)
-
-# =========================
-# Save leaderboard
-# =========================
-leaderboard.to_csv(leaderboard_file, index=False)
+save_leaderboard(leaderboard)
 
 print(f"\n🏆 Leaderboard sorted by {metric}")
 print(leaderboard.to_string(index=False))

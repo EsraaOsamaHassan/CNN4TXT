@@ -1,28 +1,23 @@
 import pandas as pd
 
+from leaderboard_utils import (
+    ACCURACY_COLUMN,
+    F1_COLUMN,
+    load_leaderboard,
+    metric_stats,
+    sort_by_metric,
+)
+
 # 🔧 CHOOSE METRIC HERE: "accuracy" or "f1"
 METRIC = "accuracy"   # change to "f1" when needed
 
-# Load CSV
-df = pd.read_csv("final_leaderboard.csv")
-
-# Normalize column names
-if "F1-score" in df.columns:
-    df.rename(columns={"F1-score": "F1"}, inplace=True)
-
-if "F1-Score" in df.columns:
-    df.rename(columns={"F1-Score": "F1"}, inplace=True)
-
-# Validate
-assert "Accuracy" in df.columns
-assert "F1" in df.columns, f"Missing F1 column. Found: {df.columns}"
-# assert "F1" in df.columns
+df = load_leaderboard()
 
 # Select metric column
-metric_col = "Accuracy" if METRIC.lower() == "accuracy" else "F1"
+metric_col = ACCURACY_COLUMN if METRIC.lower() == "accuracy" else F1_COLUMN
 
 # Sort by chosen metric
-df = df.sort_values(by=metric_col, ascending=False).reset_index(drop=True)
+df = sort_by_metric(df, metric_col).reset_index(drop=True)
 
 # Ranking (Kaggle-style)
 ranks = []
@@ -56,21 +51,18 @@ def medal_by_rank(rank):
 df[["Class", "Medal"]] = df["Rank"].apply(lambda r: pd.Series(medal_by_rank(r)))
 
 # Stats
-stats = {
-    "participants": len(df),
+participants = len(df)
+acc_stats = metric_stats(df[ACCURACY_COLUMN])
+f1_stats = metric_stats(df[F1_COLUMN])
 
-    "acc_max": df["Accuracy"].max(),
-    "acc_min": df["Accuracy"].min(),
-    "acc_mean": df["Accuracy"].mean(),
-    "acc_median": df["Accuracy"].median(),
-    "acc_std": df["Accuracy"].std(),
 
-    "f1_max": df["F1"].max(),
-    "f1_min": df["F1"].min(),
-    "f1_mean": df["F1"].mean(),
-    "f1_median": df["F1"].median(),
-    "f1_std": df["F1"].std()
-}
+def stats_line(label, stats, precision):
+    return (
+        f"<p><b>{label}:</b> "
+        f"Max {stats['max']:.{precision}f} | Min {stats['min']:.{precision}f} | \n"
+        f"Mean {stats['mean']:.{precision}f} | Median {stats['median']:.{precision}f} | "
+        f"Std {stats['std']:.{precision}f}</p>"
+    )
 
 # HTML
 html_content = f"""
@@ -138,8 +130,8 @@ for _, row in df.iterrows():
     <tr class="{row['Class']}">
         <td>{rank_display}</td>
         <td>{row['Team']}</td>
-        <td>{row['Accuracy']:.2f}</td>
-        <td>{row['F1']:.4f}</td>
+        <td>{row[ACCURACY_COLUMN]:.2f}</td>
+        <td>{row[F1_COLUMN]:.4f}</td>
     </tr>
     """
 
@@ -149,13 +141,11 @@ html_content += f"""
 <div class="stats">
 <h2>📊 Statistics</h2>
 
-<p><b>Participants:</b> {stats['participants']}</p>
+<p><b>Participants:</b> {participants}</p>
 
-<p><b>Accuracy:</b> Max {stats['acc_max']:.2f} | Min {stats['acc_min']:.2f} | 
-Mean {stats['acc_mean']:.2f} | Median {stats['acc_median']:.2f} | Std {stats['acc_std']:.2f}</p>
+{stats_line('Accuracy', acc_stats, 2)}
 
-<p><b>F1-score:</b> Max {stats['f1_max']:.4f} | Min {stats['f1_min']:.4f} | 
-Mean {stats['f1_mean']:.4f} | Median {stats['f1_median']:.4f} | Std {stats['f1_std']:.4f}</p>
+{stats_line('F1-score', f1_stats, 4)}
 
 </div>
 

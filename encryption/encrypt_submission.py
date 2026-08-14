@@ -2,8 +2,9 @@
 
 import sys
 from cryptography.fernet import Fernet
-from cryptography.hazmat.primitives import serialization, hashes
-from cryptography.hazmat.primitives.asymmetric import padding
+
+from crypto_utils import load_public_key, read_bytes, rsa_oaep_padding, write_bytes
+
 
 def encrypt_submission(input_csv, output_enc, output_key, public_key_path):
 
@@ -12,30 +13,13 @@ def encrypt_submission(input_csv, output_enc, output_key, public_key_path):
     fernet = Fernet(symmetric_key)
 
     # Encrypt CSV
-    with open(input_csv, "rb") as f:
-        data = f.read()
-
-    encrypted_data = fernet.encrypt(data)
-
-    with open(output_enc, "wb") as f:
-        f.write(encrypted_data)
-
-    # Load public key
-    with open(public_key_path, "rb") as f:
-        public_key = serialization.load_pem_public_key(f.read())
+    encrypted_data = fernet.encrypt(read_bytes(input_csv))
+    write_bytes(output_enc, encrypted_data)
 
     # Encrypt symmetric key with RSA
-    encrypted_key = public_key.encrypt(
-        symmetric_key,
-        padding.OAEP(
-            mgf=padding.MGF1(algorithm=hashes.SHA256()),
-            algorithm=hashes.SHA256(),
-            label=None
-        )
-    )
-
-    with open(output_key, "wb") as f:
-        f.write(encrypted_key)
+    public_key = load_public_key(public_key_path)
+    encrypted_key = public_key.encrypt(symmetric_key, rsa_oaep_padding())
+    write_bytes(output_key, encrypted_key)
 
     print("✅ Encrypted successfully")
     print(f"Generated: {output_enc}, {output_key}")
