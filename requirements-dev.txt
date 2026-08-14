@@ -1,0 +1,6 @@
+pandas
+scikit-learn
+numpy
+cryptography
+pytest
+pytest-cov
