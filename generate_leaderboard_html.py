@@ -1,10 +1,28 @@
+import os
+import sys
+
 import pandas as pd
 
 # 🔧 CHOOSE METRIC HERE: "accuracy" or "f1"
 METRIC = "accuracy"   # change to "f1" when needed
 
+LEADERBOARD_FILE = "final_leaderboard.csv"
+OUTPUT_FILE = "index.html"
+
+
+def fail(message):
+    print(f"Error: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
 # Load CSV
-df = pd.read_csv("final_leaderboard.csv")
+if not os.path.isfile(LEADERBOARD_FILE):
+    fail(f"leaderboard file not found: {LEADERBOARD_FILE}")
+
+try:
+    df = pd.read_csv(LEADERBOARD_FILE)
+except Exception as exc:
+    fail(f"could not read leaderboard '{LEADERBOARD_FILE}': {exc}")
 
 # Normalize column names
 if "F1-score" in df.columns:
@@ -14,12 +32,30 @@ if "F1-Score" in df.columns:
     df.rename(columns={"F1-Score": "F1"}, inplace=True)
 
 # Validate
-assert "Accuracy" in df.columns
-assert "F1" in df.columns, f"Missing F1 column. Found: {df.columns}"
-# assert "F1" in df.columns
+missing_columns = [c for c in ("Team", "Accuracy", "F1") if c not in df.columns]
+if missing_columns:
+    fail(
+        f"leaderboard is missing required column(s) {missing_columns}. "
+        f"Found: {list(df.columns)}"
+    )
+
+if df.empty:
+    fail(f"leaderboard '{LEADERBOARD_FILE}' contains no entries")
 
 # Select metric column
+if METRIC.lower() not in ("accuracy", "f1"):
+    fail(f"METRIC must be 'accuracy' or 'f1', got '{METRIC}'")
+
 metric_col = "Accuracy" if METRIC.lower() == "accuracy" else "F1"
+
+for column in ("Accuracy", "F1"):
+    df[column] = pd.to_numeric(df[column], errors="coerce")
+    invalid = df[column].isna()
+    if invalid.any():
+        fail(
+            f"leaderboard column '{column}' has {int(invalid.sum())} non-numeric "
+            f"value(s) for team(s) {df.loc[invalid, 'Team'].tolist()[:5]}"
+        )
 
 # Sort by chosen metric
 df = df.sort_values(by=metric_col, ascending=False).reset_index(drop=True)
@@ -163,7 +199,10 @@ Mean {stats['f1_mean']:.4f} | Median {stats['f1_median']:.4f} | Std {stats['f1_s
 </html>
 """
 
-with open("index.html", "w", encoding="utf-8") as f:
-    f.write(html_content)
+try:
+    with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
+        f.write(html_content)
+except OSError as exc:
+    fail(f"could not write '{OUTPUT_FILE}': {exc}")
 
 print(f"✅ Leaderboard generated using {metric_col}")
